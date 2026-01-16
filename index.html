@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>기타 어린이제품 수수료 계산기</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin:0; background:#f6f7f9; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 20px; margin: 8px 0 16px; }
+    .card { background:#fff; border-radius: 14px; padding: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); margin-bottom: 12px; }
+    label { display:flex; align-items:center; gap:8px; margin: 6px 0; }
+    input[type="number"]{ width: 120px; padding: 10px; border:1px solid #d0d5dd; border-radius: 10px; font-size: 16px; text-align:right; }
+    .btn { padding: 12px 14px; border:0; border-radius: 12px; font-size: 16px; cursor:pointer; background:#111827; color:#fff; }
+    .btn2 { padding: 12px 14px; border:1px solid #d0d5dd; border-radius: 12px; font-size: 16px; cursor:pointer; background:#fff; }
+    table { width:100%; border-collapse: collapse; }
+    th, td { padding: 10px; border-bottom: 1px solid #eef2f7; text-align:left; font-size: 14px; }
+    th { color:#374151; font-weight: 700; }
+    .right { text-align:right; }
+    .total { font-size: 18px; font-weight: 900; }
+    .muted { color:#6b7280; font-size: 13px; }
+    .pill { display:inline-block; background:#eef2ff; color:#3730a3; padding: 4px 10px; border-radius: 999px; font-size: 12px; margin-right: 6px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .spacer { flex: 1; }
+  </style>
+</head>
+
+<body>
+<div class="wrap">
+  <h1>기타 어린이제품 수수료 계산기</h1>
+
+  <div class="card">
+    <div style="font-weight:800; margin-bottom:8px;">옵션</div>
+    <label><input type="checkbox" id="opt_base" checked disabled> 기본(30,000원) — 항상 포함</label>
+    <label><input type="checkbox" id="opt_magnet"> 자석(+50,000원)</label>
+    <label><input type="checkbox" id="opt_lead"> 연(+22,000원)</label>
+
+    <div class="muted" style="margin-top:8px;">
+      규칙:
+      <span class="pill">1개=원가</span>
+      <span class="pill">2개부터=원가 1개 + 30%DC×(n-1)</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800; margin-bottom:8px;">시험항목 개수 입력</div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>시험항목</th>
+          <th class="right">원가(1개)</th>
+          <th class="right">30%DC(2개부터)</th>
+          <th class="right">개수</th>
+          <th class="right">금액</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+
+    <div class="row" style="margin-top:12px;">
+      <button class="btn" id="btn_calc">확인(계산)</button>
+      <button class="btn2" id="btn_reset">초기화</button>
+      <div class="spacer"></div>
+      <div>
+        <div class="muted">총액</div>
+        <div class="total" id="total">0원</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ===== 단가표 =====
+  // 규칙: n개면 first 1개 + dc (n-1)개
+  const PRICE = {
+    "유해원소함유량": { first: 40000, dc: 28000 },
+    "프탈레이트계가소제": { first: 150000, dc: 105000 },
+    "포름알데히드": { first: 14000, dc: 9800 },
+    "pH": { first: 10000, dc: 7000 },
+    "아릴아민": { first: 60000, dc: 42000 },
+    "유해원소용출": { first: 90000, dc: 63000 },
+  };
+
+  // ===== 옵션 비용 =====
+  const BASE_FEE = 30000;
+  const MAGNET_FEE = 50000;
+  const LEAD_FEE = 22000;
+
+  const fmt = (n) => (n || 0).toLocaleString("ko-KR") + "원";
+
+  function calcItemCost(n, first, dc) {
+    n = Number.isFinite(n) ? n : 0;
+    if (n <= 0) return 0;
+    if (n === 1) return first;
+    return first + (n - 1) * dc;
+  }
+
+  function makeRows() {
+    const tbody = document.getElementById("rows");
+    tbody.innerHTML = "";
+    Object.keys(PRICE).forEach(name => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${name}</td>
+        <td class="right">${PRICE[name].first.toLocaleString("ko-KR")}</td>
+        <td class="right">${PRICE[name].dc.toLocaleString("ko-KR")}</td>
+        <td class="right"><input type="number" min="0" value="0" data-name="${name}"></td>
+        <td class="right" id="cost_${name}">0원</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function calculate() {
+    const magnet = document.getElementById("opt_magnet").checked;
+    const lead = document.getElementById("opt_lead").checked;
+
+    let optionSum = BASE_FEE + (magnet ? MAGNET_FEE : 0) + (lead ? LEAD_FEE : 0);
+
+    let testSum = 0;
+
+    document.querySelectorAll('input[type="number"][data-name]').forEach(inp => {
+      const name = inp.dataset.name;
+      let n = parseInt(inp.value, 10);
+      if (!Number.isFinite(n) || n < 0) n = 0;
+      inp.value = n;
+
+      const { first, dc } = PRICE[name];
+      const cost = calcItemCost(n, first, dc);
+      testSum += cost;
+
+      document.getElementById("cost_" + name).textContent = fmt(cost);
+    });
+
+    const total = optionSum + testSum;
+    document.getElementById("total").textContent = fmt(total);
+  }
+
+  function resetAll() {
+    document.getElementById("opt_magnet").checked = false;
+    document.getElementById("opt_lead").checked = false;
+
+    document.querySelectorAll('input[type="number"][data-name]').forEach(inp => inp.value = 0);
+    Object.keys(PRICE).forEach(name => {
+      document.getElementById("cost_" + name).textContent = "0원";
+    });
+    document.getElementById("total").textContent = "0원";
+  }
+
+  document.getElementById("btn_calc").addEventListener("click", calculate);
+  document.getElementById("btn_reset").addEventListener("click", resetAll);
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter") calculate(); });
+
+  makeRows();
+</script>
+</body>
+</html>
